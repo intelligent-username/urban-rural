@@ -9,27 +9,28 @@ from pathlib import Path
 
 def merge_data():
 
-    GADM_PATH = Path("../data/gadm_410-gpkg/gadm_410.gpkg")
-    DUC_FILE = Path("../data/GHS_DUC_GLOBE_R2023A_V2_0_GADM41_2025_level2.csv")
+    root = Path(__file__).resolve().parents[1]
+    GADM_PATH = root / "data/gadm_410-gpkg/gadm_410.gpkg"
+    DUC_FILE = root / "data/GHS_DUC_GLOBE_R2023A_V2_0_GADM41_2025_level2.csv"
     GADM_LEVEL_COL = "GID_2"  # must match the level in DUC_FILE
-    out_dir = Path("../brainstorm")
+    out_dir = root / "brainstorm"
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    # --- Inspect the DUC csv first ---
+    # Inspect the DUC csv first
     duc = pd.read_csv(DUC_FILE)
     print("DUC columns:", list(duc.columns))
     print(f"DUC shape: {duc.shape}")
     print("\nSample row:")
     print(duc.iloc[0])
 
-    # --- Load GADM level 2 ---
     gdf = gpd.read_file(GADM_PATH, layer="gadm_410")
 
     # --- Merge ---
-    merged = gdf.merge(duc, on=GADM_LEVEL_COL, how="left", suffixes=("", "_duc"))
+    merged = gdf.merge(duc.dropna(subset=[GADM_LEVEL_COL]), on=GADM_LEVEL_COL,
+                       how="inner", validate="many_to_one", suffixes=("", "_duc"))
 
     print(f"\nMerged shape: {merged.shape}")
-    print(f"Rows with no DUC match: {merged[duc.columns[1]].isna().sum() if len(duc.columns) > 1 else 'check manually'}")
+    print(f"Rows excluded without a DUC match: {len(gdf) - len(merged)}")
 
     # Save a summary
     summary_lines = [
@@ -44,8 +45,9 @@ def merge_data():
     print(f"\nSummary written to {out_dir / 'duc_merge_summary.txt'}")
 
     # Save merged file for actual modeling use (drop to a lighter format if huge)
-    merged.to_file("../data/gadm_level2_with_duc.gpkg", driver="GPKG")
-    print("Merged geopackage saved to ../data/gadm_level2_with_duc.gpkg")
+    output = root / "data/gadm_level2_with_duc.gpkg"
+    merged.to_file(output, driver="GPKG")
+    print(f"Merged geopackage saved to {output}")
 
 if __name__ == "__main__":
     merge_data()

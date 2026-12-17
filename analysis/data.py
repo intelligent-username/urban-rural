@@ -1,72 +1,59 @@
-"""
-Data Preparation: standardization, clipping, segmentation, etc. that happens prior to training in order to ensure numerical stability.
-"""
+"""Split by region and standardize only explicitly selected numeric features."""
 
-from modulefinder import test
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from typing import tuple
-
-def import_data(file_path: str = "") -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    """
-    Imports data from a CSV file and returns it as 3 NumPy arrays.
-
-    The first array is the training split the second is the validation split, and the third is the test split. They make up 90, 5, and 5 percent of the data respectively. The data is standardized before being split.
-
-    WHEN USING THE MODEL, ensure the SAME pre-processing is applied to the raw inputs for unseen data. Don't pass raw user input into the model.
-
-    """
-    data = pd.read_csv(file_path)
-    print("Succesfully imported data.")
-    print("Data shape:", data.shape)
-    print(f"So, we have {data.shape[0]} samples, each with {data.shape[1] - 1} features and 1 target.")
-    print("Sample data:\n", data.head())
 
 
-    print("Splitting data...")
+def import_data(file_path, features, *, return_stats=False):
+    """Read CSV or GeoPackage and return train, validation, test and optionally scaling stats."""
+    if Path(file_path).suffix.lower() == ".gpkg":
+        import geopandas as gpd
+        data = gpd.read_file(file_path)
+    else:
+        data = pd.read_csv(file_path)
 
-    train, val, test = split_data(data)
+    if "DEGURBA_L1" in data:
+        data = prepare_target(data)
+    return standardize_data(*split_data(data), features, return_stats=return_stats)
 
-    print("Standardizing...")
 
-    train, val, test = standardize_data(train, val, test)
+def prepare_target(data):
+    """GHS-DUC codes: rural (1) vs towns/suburbs (2) and cities (3)."""
+    target = data["DEGURBA_L1"].map({1: 0, 2: 1, 3: 1})
+    labelled = data.loc[target.notna()].copy()
+    labelled["target"] = target.loc[labelled.index].astype(int)
+    return labelled
 
-    print("Done. Start training!")
 
-    return (train, test, val)
+def standardize_data(train, val, test, features, *, return_stats=False):
+    """Fit on training rows only. Leave labels, IDs and other columns untouched."""
+    columns = list(features)
+    mu = train[columns].mean()
+    sigma = train[columns].std().replace(0, 1).fillna(1)
+    stats = {col: (mu[col], sigma[col]) for col in columns}
+    for split in (train, val, test):
+        apply_standardization(split, stats)
 
-def standardize_data(train: pd.DataFrame, val: pd.DataFrame, test: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    """
-    Standardizes the data in-place to have a mean of 0 and a standard deviation of 1. for numerical stability. Categorical columns are not standardized.
-    Modifies the data in-place.
-    """
+    if return_stats:
+        return train, val, test, stats
+    return train, val, test
 
-    mu = train.mean(numeric_only=True)
-    sigma = train.std(numeric_only=True)
 
-    train[mu.index] = (train[mu.index] - mu) / sigma
-    val[mu.index] = (val[mu.index] - mu) / sigma
-    test[mu.index] = (test[mu.index] - mu) / sigma
-
-    return (train, val, test)
+def apply_standardization(data, stats):
+    """Apply saved training means and scales in place, including to unseen data."""
+    for col, (mean, scale) in stats.items():
+        data[col] = (data[col] - mean) / scale
 
 
 def split_data(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    """
-    Breaks data into training, valdation, and test sets. Returns a tuple of (train, val, test).
-    """
-
-    n = len(df)
-    train_portion = int(0.9 * n)
-    val_frac = train_portion + int(0.05 * n)
-
-    rng = np.random.default_rng(seed=42)
-    orders = rng.permutation(n)
-
-    train = df.iloc[orders[:train_portion]]
-    val = df.iloc[orders[train_portion:val_frac]]
-    test = df.iloc[orders[val_frac:]]
-
-
-    return (train, val, test)
+    """Split 90/5/5 by level-2 region, or by row for data without region IDs."""
+    groups = df["GID_2"] if "GID_2" in df else pd.Series(np.arange(len(df)))
+    if groups.isna().any():
+        raise ValueError("Cannot split rows with missing GID_2")
+    ids = np.random.default_rng(seed=42).permutation(groups.unique())
+    train_end = int(0.9 * len(ids))
+    val_end = train_end + int(0.05 * len(ids))
+    return tuple(df.iloc[groups.isin(part).to_numpy()].copy()
+                 for part in np.split(ids, [train_end, val_end]))

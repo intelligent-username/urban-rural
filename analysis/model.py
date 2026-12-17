@@ -2,7 +2,7 @@
 The Logistic Regression Model Design
 """
 
-from typing import Optional, List, Tuple
+from typing import Optional
 import numpy as np
 from numpy.typing import NDArray
 
@@ -30,10 +30,10 @@ class LogisticRegression:
     # Learning rate
     lr: float
 
-    # The number of steps where we'll tolerate training-validation loss divergence before stopping
+    # The number of steps without sufficient loss improvement before stopping
     tolerance: int
 
-    # The actual number of divergences in a row
+    # The actual number of steps without sufficient improvement
     divs: int
 
     currLoss: float
@@ -81,35 +81,81 @@ class LogisticRegression:
         # This is the classification threshold.
         # Might need to run cross-validation to find the optimal value.
         self.threshold = threshold
+        self.stats = {}
 
 
-    def train(self, X, y):
-        """
-        Train the model using gradient descent.
-        Calls gradient descent function iteratively
-        """
-        assert X.shape[0] == y.shape[0], "Number of samples in X and y must match"
-        assert X.shape[0] == self.n, f"self.n={self.n} does not match number of samples in X={X.shape[0]}"
+    def train(self, X, y, X_val=None, y_val=None):
+        """Monitor validation loss when supplied, otherwise monitor training loss."""
+        if (X_val is None) != (y_val is None):
+            raise ValueError("Provide both X_val and y_val")
+        if X_val is None:
+            X_val, y_val = X, y
+        if np.shape(y) != (len(X),) or not len(X):
+            raise ValueError("Expected one label per training row")
+        self.n = len(X)
+        self.step = self.divs = 0
+        self.currLoss = self.loss_function(self.predict_prob(X_val), y_val)
+        best_loss = reference = self.currLoss
+        best_weights, best_intercept = self.weights.copy(), self.intercept
 
         while self.check_conditions():
             self.gradient_descent(X, y)
             self.step += 1
-            if self.currLoss < self.prevLoss:
+            self.prevLoss = self.currLoss
+            self.currLoss = self.loss_function(self.predict_prob(X_val), y_val)
+            if self.currLoss < best_loss:
+                best_loss = self.currLoss
+                best_weights, best_intercept = self.weights.copy(), self.intercept
+            if self.currLoss < reference * (1 - self.ld):
+                reference = self.currLoss
                 self.divs = 0
             else:
                 self.divs += 1
-            self.prevLoss = self.currLoss
-            self.currLoss = self.loss_function(self.predict_prob(X), y)
-             
 
-    def predict(self, X) -> bool:
+        self.weights, self.intercept = best_weights, best_intercept
+        self.currLoss = best_loss
+
+    def evaluate(self, X, y):
+        """Binary metrics. Confusion matrix rows are actual classes, columns predicted."""
+        probs = self.predict_prob(X)
+        y = np.asarray(y)
+        loss = self.loss_function(probs, y)
+        pred = probs > self.threshold
+        tn, fp, fn, tp = np.bincount(2 * y.astype(int) + pred, minlength=4)
+        return {
+            "loss": loss,
+            "accuracy": (tp + tn) / len(y),
+            "precision": tp / max(tp + fp, 1),
+            "recall": tp / max(tp + fn, 1),
+            "f1": 2 * tp / max(2 * tp + fp + fn, 1),
+            "confusion_matrix": np.array([[tn, fp], [fn, tp]]),
+        }
+
+    def save(self, path, stats=None):
+        """Save inference parameters and optional training statistics from import_data."""
+        stats = self.stats if stats is None else stats
+        with open(path, "wb") as file:
+            np.savez(file, weights=self.weights, intercept=self.intercept,
+                     threshold=self.threshold, features=np.array(list(stats), dtype=str),
+                     scales=np.array(list(stats.values()), dtype=float))
+
+    @classmethod
+    def load(cls, path):
+        """Load a model. Apply model.stats to raw features before prediction."""
+        with np.load(path, allow_pickle=False) as data:
+            model = cls(weights=data["weights"], intercept=float(data["intercept"]),
+                        threshold=float(data["threshold"]))
+            model.stats = dict(zip(data["features"].tolist(), map(tuple, data["scales"].tolist())))
+        return model
+
+    def predict(self, X):
         """
         Predict whether or not X should be assigned a positive class.
         """
         return self.predict_prob(X) > self.threshold
 
 
-    def predict_prob(self, X) -> bool:
+    def predict_prob(self, X):
         """
         Return the probability of X being assigned a positive class.
         """
@@ -129,19 +175,7 @@ class LogisticRegression:
         
 
     def check_conditions(self):
-        """
-        Gradient Descent Pauses if any of these conditions is met:
-
-        1) Step limit is reached
-        2) Training and Validation loss start to diverge (5 consecutive steps)
-        3) Loss does not decrease by the required amount (ld) in a row
-        """
-
-        if self.step >= self.steps_limit or self.divs > self.tolerance or 1 - (self.currLoss / self.prevLoss) < self.ld: 
-            return False
-
-        return True
-
+        return self.step < self.steps_limit and self.divs < self.tolerance
 
     def loss_function(self, p: np.ndarray, a: np.ndarray) -> float:
         """
@@ -151,11 +185,14 @@ class LogisticRegression:
             a: actual values
                 Shape: (n_training_samples,)
         """
+        a = np.asarray(a)
+        if a.ndim != 1 or a.shape != np.shape(p) or not len(a):
+            raise ValueError("Expected matching nonempty 1-D predictions and labels")
         p = np.clip(p, 1e-15, 1 - 1e-15)  # Avoid log(0)
         t1 = a * np.log(p)
         t2 = (1 - a) * np.log(1 - p)
 
-        return (-1 / self.n ) * (np.sum(t1 + t2))
+        return -np.mean(t1 + t2)
 
 
     def loss_gradient(self, X: np.ndarray, predictions: np.ndarray, a: np.ndarray) -> tuple[np.ndarray, float]:
@@ -175,4 +212,3 @@ class LogisticRegression:
         Sigmoid Function
         """
         return 1 / (1 + np.exp(-z))
-
