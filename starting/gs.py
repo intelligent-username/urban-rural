@@ -76,4 +76,5 @@ def import_gs():
     print("Done.")
 
 if __name__ == "__main__":
+    print("Testing GHS-DUC data imports...")
     import_gs()

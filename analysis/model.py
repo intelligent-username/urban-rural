@@ -24,10 +24,9 @@ class LogisticRegression:
     step: int
     steps_limit: int
 
-    # # of data points
+    # number of data points
     n: int
 
-    # Learning rate
     lr: float
 
     # The number of steps without sufficient loss improvement before stopping
@@ -39,22 +38,30 @@ class LogisticRegression:
     currLoss: float
     prevLoss: float
 
-    # Minimum % decrease in loss to consider the model as still improving
+    # Lead Decrease,
+    # the minimum % decrease in loss to consider the model as still improving
     ld: float
 
     # ——————————————————————————
 
     # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     # Used only in prediction
+    
+    # Prediction threshold.
+    # Might train this as well.
     threshold: float
 
     # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 
     def __init__(self, weights: Optional[NDArray[np.float64]] = None, 
-                 intercept: float = 0.0, n: int = 1, p: int = 1,
-                 steps_limit: int = 10000, tolerance: int = 5, ld: float = 0.001,
-                 threshold: float = 0.5):
+                       intercept: float = 0.0,
+                       n: int = 1,
+                       p: int = 1,
+                       steps_limit: int = 10000,
+                       tolerance: int = 5,
+                       ld: float = 0.001,
+                       threshold: float = 0.5):
         """
         Initializes the model with default conditions
         n stands for the number of data points
@@ -62,6 +69,7 @@ class LogisticRegression:
 
         Initial values can be provided for intercept and weights.
         """
+
         if weights is None:
             weights = np.zeros(p)
 
@@ -76,23 +84,37 @@ class LogisticRegression:
         self.currLoss = float("inf")
         self.prevLoss = float("inf")
         self.ld = ld # each step must decease loss by at least 0.1% by default
+
+        # Note that the train function will update this number anyway
         self.n = n
 
         # This is the classification threshold.
-        # Might need to run cross-validation to find the optimal value.
+        # Might need to run cross-validation or something else to find the optimal value.
+        # Tweak later
         self.threshold = threshold
         self.stats = {}
 
 
-    def train(self, X, y, X_val=None, y_val=None):
-        """Monitor validation loss when supplied, otherwise monitor training loss."""
+    def train(self, 
+              X, y,
+              X_val=None, y_val=None):
+        """
+        Trains the Logistic Regression Model. Supply these arguments
+            - X: The training features
+            - y: the training label
+            - X_val: validation features
+            - y_val: validation labels
+        Expected as numpy arrays.
+        """
+
+
         if (X_val is None) != (y_val is None):
             raise ValueError("Provide both X_val and y_val")
         if X_val is None:
             X_val, y_val = X, y
         if np.shape(y) != (len(X),) or not len(X):
             raise ValueError("Expected one label per training row")
-        self.n = len(X)
+        self.n = X.shape(0)
         self.step = self.divs = 0
         self.currLoss = self.loss_function(self.predict_prob(X_val), y_val)
         best_loss = reference = self.currLoss
@@ -116,7 +138,13 @@ class LogisticRegression:
         self.currLoss = best_loss
 
     def evaluate(self, X, y):
-        """Binary metrics. Confusion matrix rows are actual classes, columns predicted."""
+        """
+        Returns the model's performance metrics, including:
+            - Final Loss
+            - Final Accuracy
+            - Precision, Recall, f1
+            - True negative, false positive, false negative, and true positive rates.
+        """
         probs = self.predict_prob(X)
         y = np.asarray(y)
         loss = self.loss_function(probs, y)
@@ -212,3 +240,7 @@ class LogisticRegression:
         Sigmoid Function
         """
         return 1 / (1 + np.exp(-z))
+
+if __name__ == "__main__":
+    print("This is the model definition module")
+    print("(P.S.: import it instead of runnning it)")

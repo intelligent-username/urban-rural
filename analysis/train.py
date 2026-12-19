@@ -13,6 +13,7 @@ FEATURES = ["Tot_Pop"]
 
 def main():
     train, val, _test, stats = import_data(DATA, FEATURES, return_stats=True)
+    
     X_train, y_train = train[FEATURES].to_numpy(), train["target"].to_numpy()
     X_val, y_val = val[FEATURES].to_numpy(), val["target"].to_numpy()
 
@@ -31,4 +32,5 @@ def main():
 
 
 if __name__ == "__main__":
+    print("Runnning main training script...")
     main()

@@ -71,4 +71,5 @@ def import_gm():
     print("Done.")
 
 if __name__ == "__main__":
+    print("Testing GADM imports")
     import_gm()

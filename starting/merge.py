@@ -50,4 +50,5 @@ def merge_data():
     print(f"Merged geopackage saved to {output}")
 
 if __name__ == "__main__":
+    print("Merging GADM with GHS-DUC data...")
     merge_data()
