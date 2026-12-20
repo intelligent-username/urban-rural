@@ -1,6 +1,4 @@
-"""
-Downloads and extracts the required GADM and GHS-DUC databases into the data/ folder.
-"""
+"""Download and extract GADM and GHS-DUC into data/."""
 
 import os
 import sys
@@ -9,11 +7,9 @@ import zipfile
 import urllib.request
 from pathlib import Path
 
-# Paths relative to script location
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR / "data"
 
-# Download links from README.md
 DATASETS = [
     {
         "name": "GADM 4.1 GeoPackage",
@@ -53,7 +49,6 @@ def download_and_extract():
         zip_path = DATA_DIR / item["filename"]
         extract_path = DATA_DIR / item["extract_dir"]
 
-        # Download if zip does not already exist
         if not zip_path.exists():
             print(f"Downloading from {item['url']} ...")
             try:
@@ -67,7 +62,6 @@ def download_and_extract():
         else:
             print(f"File {item['filename']} already exists. Skipping download.")
 
-        # Extract if target directory does not already exist
         if not extract_path.exists():
             print(f"Extracting {item['filename']} to {extract_path.name}/ ...")
             try:
@@ -79,7 +73,6 @@ def download_and_extract():
         else:
             print(f"Directory {extract_path.name}/ already exists. Skipping extraction.")
 
-    # Copy level2 CSV to data/ root directory if extracted
     csv_src = DATA_DIR / "GHS_DUC_MT_GLOBE_R2023A_V2_0" / "GHS_DUC_GLOBE_R2023A_V2_0_GADM41_2025_level2.csv"
     csv_dst = DATA_DIR / "GHS_DUC_GLOBE_R2023A_V2_0_GADM41_2025_level2.csv"
     if csv_src.exists() and not csv_dst.exists():

@@ -1,8 +1,4 @@
-"""
-Explore GHS-DUC (Degree of Urbanisation) dataset.
-This code is run after downloading the dataset locally and placing it in the data/ folder.
-Writes summary outputs to ../brainstorm/
-"""
+"""Summarize the 2025 level-2 GHS-DUC table in ../brainstorm/."""
 
 import pandas as pd
 from pathlib import Path

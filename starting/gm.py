@@ -1,8 +1,4 @@
-"""
-For exploring the details of the GADM database
-Required: Download it locally and placed it in the data/ folder.
-Writes summary outputs to ../brainstorm/
-"""
+"""Write GADM layer summaries to ../brainstorm/."""
 
 import geopandas as gpd
 import fiona

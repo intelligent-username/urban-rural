@@ -6,8 +6,7 @@ from .data import import_data
 from .model import LogisticRegression
 
 
-# The source CSV already has one row per level-2 region.
-DATA = Path(__file__).resolve().parents[1] / "data" / "GHS_DUC_GLOBE_R2023A_V2_0_GADM41_2025_level2.csv"
+DATA = Path(__file__).resolve().parents[1] / "data" / "gadm_level2_with_duc.gpkg"
 FEATURES = ["Tot_Pop"]
 
 
