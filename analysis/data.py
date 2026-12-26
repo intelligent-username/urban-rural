@@ -1,6 +1,9 @@
 """Prepare regional data for training."""
 
+import sqlite3
+from contextlib import closing
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import numpy as np
 import pandas as pd
@@ -11,7 +14,7 @@ Stats = dict[str, tuple[float, float]]
 SplitsWithStats = tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, Stats]
 
 
-def load_regions(file_path, *, geometry=False) -> pd.DataFrame:
+def load_regions(file_path, *, geometry=True) -> pd.DataFrame:
     """Return one row per region, optionally merging its polygons."""
     import geopandas as gpd
 
@@ -23,6 +26,62 @@ def load_regions(file_path, *, geometry=False) -> pd.DataFrame:
         return data.dissolve(by="GID_2", aggfunc="first", as_index=False, sort=False)
     # Subdivisions repeat the same regional totals.
     return data.drop_duplicates("GID_2")
+
+
+def _training_rows(source):
+    """Choose a subdivision by bounding box size and keep its interior point."""
+    import shapely
+
+    with closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as db:
+        db.execute("PRAGMA mmap_size=2147418112")
+        layer, geom = db.execute(
+            "SELECT table_name, column_name FROM gpkg_geometry_columns"
+        ).fetchone()
+        index = f"rtree_{layer}_{geom}".replace('"', '""')
+        layer = layer.replace('"', '""')
+        geom = geom.replace('"', '""')
+        rows = pd.read_sql_query(
+            f'SELECT fid, GID_2 FROM "{layer}" WHERE GID_2 IS NOT NULL AND DEGURBA_L1 IS NOT NULL',
+            db, index_col="fid",
+        )
+        rows["size"] = pd.read_sql_query(
+            f'SELECT id, (maxx-minx)*(maxy-miny) AS size FROM "{index}"', db, index_col="id"
+        )["size"]
+        ids = rows.groupby("GID_2", sort=False)["size"].idxmax()
+        db.execute("CREATE TEMP TABLE selected (fid INTEGER PRIMARY KEY)")
+        db.executemany("INSERT INTO selected VALUES (?)", ((int(i),) for i in ids))
+        query = f'SELECT * FROM "{layer}" WHERE fid IN (SELECT fid FROM selected)'
+        chunks = []
+        for batch in pd.read_sql_query(query, db, chunksize=512):
+            # GeoPackage geometry has an 8-byte header and a variable-length envelope.
+            blobs = batch.pop(geom)
+            offsets = (8, 40, 56, 56, 72)
+            polygons = shapely.from_wkb([b[offsets[(b[3] >> 1) & 7]:] for b in blobs])
+            points = shapely.point_on_surface(polygons)
+            batch["longitude"] = shapely.get_x(points)
+            batch["latitude"] = shapely.get_y(points)
+            chunks.append(batch)
+    data = pd.concat(chunks).set_index("fid").loc[ids.to_numpy()].reset_index(drop=True)
+    return data.drop(columns=["UID", *data.filter(regex=r"_[345]$").columns], errors="ignore")
+
+def load_training_regions(file_path) -> pd.DataFrame:
+    """Cache regional attributes and coordinates without the polygon data."""
+    source = Path(file_path).resolve()
+    cache = source.with_suffix(".regions-v2.sqlite")
+    if cache.exists() and cache.stat().st_mtime_ns >= source.stat().st_mtime_ns:
+        with closing(sqlite3.connect(cache)) as db:
+            return pd.read_sql_query("SELECT * FROM regions", db)
+
+    print("Building region cache from the spatial index...")
+    table = _training_rows(source)
+
+    # Publish only a complete cache, even if the notebook is interrupted.
+    with TemporaryDirectory(dir=cache.parent) as folder:
+        temp = Path(folder) / cache.name
+        with closing(sqlite3.connect(temp)) as db:
+            table.to_sql("regions", db, index=False)
+        temp.replace(cache)
+    return table
 
 
 def import_data(file_path, features, *, return_stats=False) -> Splits | SplitsWithStats:
